@@ -149,6 +149,15 @@ static void emitBytes(uint8_t byte1, uint8_t byte2) {
   emitByte(byte2);
 }
 
+// returns the jump offset to skip over a block of code
+// returns a 16-bit offset which allows for jumping over up to 65,535 bytes of code
+static int emitJump(uint8_t instruction) {
+  emitByte(instruction);
+  emitByte(0xff);
+  emitByte(0xff);
+  return currentChunk()->count - 2;
+}
+
 static void emitReturn() {
   emitByte(OP_RETURN);
 }
@@ -168,6 +177,19 @@ static uint8_t makeConstant(Value value) {
 
 static void emitConstant(Value value) {
   emitBytes(OP_CONSTANT, makeConstant(value));
+}
+
+// go back into the code and replace the operand at the given location with the calculated jump offset
+static void patchJump(int offset) {
+  // -2 to adjust for the bytecode for the jump offset itself.
+  int jump = currentChunk()->count - offset - 2;
+
+  if (jump > UINT16_MAX) {
+    error("Too much code to jump over.");
+  }
+
+  currentChunk()->code[offset] = (jump >> 8) & 0xff;
+  currentChunk()->code[offset + 1] = jump & 0xff;
 }
 
 static void initCompiler(Compiler* compiler) {
@@ -371,6 +393,9 @@ static void expression() {
   parsePrecedence(PREC_ASSIGNMENT);
 }
 
+static void statement();
+static void declaration();
+
 // parse the rest of the block after consuming the initial curly brace
 static void block() {
   // keep parsing until a closing brace is found
@@ -399,6 +424,34 @@ static void expressionStatement() {
   expression();
   consume(TOKEN_SEMICOLON, "Expect ';' after expression.");
   emitByte(OP_POP);
+}
+
+static void ifStatement() {
+  // this doesn't actually do anything - it just looks nice to humans
+  consume(TOKEN_LEFT_PAREN, "Expect '(' after 'if'.");
+  // compile the condition - left at the top of the stack during runtime
+  expression();
+  consume(TOKEN_RIGHT_PAREN, "Expect ')' after condition.");
+
+  // this will say how far to jump ahead in the bytecode if the condition is false
+  // do find that, use emitJump to calculate the potential jump offset
+  int thenJump = emitJump(OP_JUMP_IF_FALSE);
+
+  // pop off the condition from the stack
+  emitByte(OP_POP);
+
+  // look at the condtion
+  statement();
+
+  // this will calculate how far is needed to jump over the else branch
+  // this jump is always taken if the `then` branch is executed
+  int elseJump = emitJump(OP_JUMP);
+
+  patchJump(thenJump);
+  emitByte(OP_POP);
+
+  if (match(TOKEN_ELSE)) statement();
+  patchJump(elseJump);
 }
 
 // compile the rest of the print statement once detected
@@ -436,9 +489,6 @@ static void synchronize() {
   }
 }
 
-static void statement();
-static void declaration();
-
 static void declaration() {
   if (match(TOKEN_VAR)) {
     varDeclaration();
@@ -453,6 +503,8 @@ static void declaration() {
 static void statement() {
   if (match(TOKEN_PRINT)) {
     printStatement();
+  } else if (match(TOKEN_IF)) {
+    ifStatement();
   } else if (match(TOKEN_LEFT_BRACE)) {
     beginScope();
     block();
