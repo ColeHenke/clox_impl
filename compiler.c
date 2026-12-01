@@ -149,6 +149,17 @@ static void emitBytes(uint8_t byte1, uint8_t byte2) {
   emitByte(byte2);
 }
 
+// jump all the way back to before the loop condition after executing the body of a loop
+static void emitLoop(int loopStart) {
+  emitByte(OP_LOOP);
+
+  int offset = currentChunk()->count - loopStart + 2;
+  if (offset > UINT16_MAX) error("Loop body too large.");
+
+  emitByte((offset >> 8) & 0xff);
+  emitByte(offset & 0xff);
+}
+
 // returns the jump offset to skip over a block of code
 // returns a 16-bit offset which allows for jumping over up to 65,535 bytes of code
 static int emitJump(uint8_t instruction) {
@@ -472,6 +483,26 @@ static void printStatement() {
   emitByte(OP_PRINT);
 }
 
+// handle while loops similar-ish logic to if statements
+static void whileStatement() {
+  // this will help to track where we need to jump back to in code if the loop body is to be executed more than once
+  int loopStart = currentChunk()->count;
+  // compile the condition expression
+  consume(TOKEN_LEFT_PAREN, "Expect '(' after 'while'.");
+  expression();
+  consume(TOKEN_RIGHT_PAREN, "Expect ')' after condition.");
+
+  // skip loop body if condition is falsey
+  int exitJump = emitJump(OP_JUMP_IF_FALSE);
+  emitByte(OP_POP);
+  statement();
+
+  emitLoop(loopStart);
+
+  patchJump(exitJump);
+  emitByte(OP_POP);
+}
+
 // skip tokens indiscriminately until reaching a statement boundary
 // find the boundary by looking for a preceding token that can end a statement or look for a subsequent token that
 //    starts a statement
@@ -516,6 +547,8 @@ static void statement() {
     printStatement();
   } else if (match(TOKEN_IF)) {
     ifStatement();
+  } else if (match(TOKEN_WHILE)) {
+    whileStatement();
   } else if (match(TOKEN_LEFT_BRACE)) {
     beginScope();
     block();
