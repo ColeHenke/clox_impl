@@ -49,8 +49,17 @@ typedef struct {
   int depth;
 } Local;
 
+// lets the compiler tell when it's compiling top-level code versus the body of a function
+typedef enum {
+  TYPE_FUNCTION,
+  TYPE_SCRIPT
+} FunctionType;
+
 // local var state
 typedef struct {
+  ObjFunction* function;
+  FunctionType type;
+
   Local locals[UINT8_COUNT];
   // locals in scope (duh)
   int localCount;
@@ -63,10 +72,10 @@ Parser parser;
 
 Compiler* current = NULL;
 
-Chunk* compilingChunk;
-
+// every place in the compiler that writes to the Chunk must go thru the `function` pointer
+// the current chunk is always the chunk owned by the function we’re in the middle of compiling
 static Chunk* currentChunk() {
-  return compilingChunk;
+  return &current->function->chunk;
 }
 
 static void errorAt(Token* token, const char* message) {
@@ -203,21 +212,44 @@ static void patchJump(int offset) {
   currentChunk()->code[offset + 1] = jump & 0xff;
 }
 
-static void initCompiler(Compiler* compiler) {
+static void initCompiler(Compiler* compiler, FunctionType type) {
+  compiler->function = NULL;
+  compiler->type = type;
   compiler->localCount = 0;
   compiler->scopeDepth = 0;
+
+  // allocate a new function to compile into
+  // function objects are is the runtime representation of a function, but we create it at compile time
+  // functions are similar to string or number literals - it is a bridge between compiling and running
+  // function declarations are literals, producing values of a built-in type
+  // the compiler creates the function objects during compilation and they are invoked at runtime
+  compiler->function = newFunction();
+
   current = compiler;
+
+  // the `locals` array keeps track of what slots are associated with which local variables/temporaries
+  // the compiler now claims stack slot zero for its use
+  Local* local = &current->locals[current->localCount++];
+  local->depth = 0;
+  local->name.start = "";
+  local->name.length = 0;
 }
 
-static void endCompiler() {
+static ObjFunction* endCompiler() {
   emitReturn();
+
+  // grab the function object from the current compiler
+  ObjFunction* function = current->function;
 
 #ifdef DEBUG_PRINT_CODE
   // only dump if the parser has errors
   if (!parser.hadError) {
-    disassembleChunk(currentChunk(), "code");
+    disassembleChunk(currentChunk(), function->name != NULL ? function->name->chars : "<script>");
+
   }
 #endif
+
+  return function;
 }
 
 // enter a new local scope
@@ -739,11 +771,11 @@ ParseRule rules[] = {
   [TOKEN_EOF]           = {NULL,     NULL,   PREC_NONE},
 };
 
-bool compile(const char* source, Chunk* chunk) {
+ObjFunction* compile(const char* source) {
   initScanner(source);
 
   Compiler compiler;
-  initCompiler(&compiler);
+  initCompiler(&compiler, TYPE_SCRIPT);
 
   compilingChunk = chunk;
 
@@ -757,6 +789,6 @@ bool compile(const char* source, Chunk* chunk) {
     declaration();
   }
 
-  endCompiler();
-  return !parser.hadError;
+  ObjFunction* function = endCompiler();
+  return parser.hadError ? NULL : function;
 }
