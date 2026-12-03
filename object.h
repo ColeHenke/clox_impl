@@ -1,20 +1,27 @@
 #ifndef CLOX_IMPL_OBJECT_H
 #define CLOX_IMPL_OBJECT_H
 
+#include "chunk.h"
 #include "common.h"
 #include "value.h"
 
 #define OBJ_TYPE(value) (AS_OBJ(value)->type)
 
+// make sure value is a function
+#define IS_FUNCTION(value) isObjType(value, OBJ_FUNCTION)
+
 // determine if casts from Obj* to ObjString* are safe
 #define IS_STRING(value) isObjType(value, OBJ_STRING)
 
+// cast Value to an ObjFunction pointer
+#define AS_FUNCTION(value) ((ObjFunction*)AS_OBJ(value))
 // take a Value that is expected to contain a pointer to a valid ObjString on the heap add retune a ObjString*
 // the second on steps thru that ot return the char array
 #define AS_STRING(value) ((ObjString*)AS_OBJ(value))
 #define AS_CSTRING(value) (((ObjString*)AS_OBJ(value))->chars)
 
 typedef enum {
+  OBJ_FUNCTION,
   OBJ_STRING,
 } ObjType;
 
@@ -24,6 +31,14 @@ struct Obj {
   struct Obj* next;
 };
 
+typedef struct {
+  Obj obj;
+  int arity; // number of parameters the function expects
+  Chunk chunk;
+  ObjString* name;
+} ObjFunction;
+
+
 struct ObjString {
   Obj obj;
   int length;
@@ -32,6 +47,7 @@ struct ObjString {
   uint32_t hash;
 };
 
+ObjFunction* newFunction();
 ObjString* takeString(char* chars, int length);
 ObjString* copyString(const char* chars, int length);
 void printObject(Value value);
