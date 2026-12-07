@@ -24,17 +24,62 @@ static void runtimeError(const char* format, ...) {
   va_end(args);
   fputs("\n", stderr);
 
-  // look into the chunk's debug line array using the current bytecode instruction index minus 1
-  // the interpreter advances past instruction before executing it
-  // that means when `runtimeError()` is called, the failed instruction is the previous one
-  CallFrame* frame = &vm.frames[vm.frameCount - 1];
-  size_t instruction = frame->ip - frame->function->chunk.code - 1;
-  int line = frame->function->chunk.lines[instruction];
+  // print a stack trace on runtime errors
+  for (int i = vm.frameCount - 1; i >= 0; i--) {
+    CallFrame* frame = &vm.frames[i];
+    ObjFunction* function = frame->function;
+    size_t instruction = frame->ip - function->chunk.code - 1;
+    fprintf(stderr, "[line %d] in ",
+            function->chunk.lines[instruction]);
+    if (function->name == NULL) {
+      fprintf(stderr, "script\n");
+    } else {
+      fprintf(stderr, "%s()\n", function->name->chars);
+    }
+  }
+
   resetStack();
 }
 
 static Value peek(int distance) {
   return vm.stackTop[-1 - distance];
+}
+
+static bool call(ObjFunction* function, int argCount) {
+  // if user passed in too many or too few args - error at runtime
+  if (argCount != function->arity) {
+    runtimeError("Expected %d arguments but got %d.",
+        function->arity, argCount);
+    return false;
+  }
+
+  // throw stack overflow errors
+  if (vm.frameCount == FRAMES_MAX) {
+    runtimeError("Stack overflow.");
+    return false;
+  }
+
+  // initialize the next CallFrame on the stack, store a pointer to the function being called, points the frame's ip
+  //    to the beginning of the function's bytecode, and sets up the `slots` pointer to give the frame its window
+  //    into the stack
+  CallFrame* frame = &vm.frames[vm.frameCount++];
+  frame->function = function;
+  frame->ip = function->chunk.code;
+  frame->slots = vm.stackTop - argCount - 1;
+  return true;
+}
+
+static bool callValue(Value callee, int argCount) {
+  if (IS_OBJ(callee)) {
+    switch (OBJ_TYPE(callee)) {
+    case OBJ_FUNCTION:
+      return call(AS_FUNCTION(callee), argCount);
+    default:
+      break; // non-callable object type.
+    }
+  }
+  runtimeError("Can only call functions and classes.");
+  return false;
 }
 
 static bool isFalsey(Value value) {
@@ -249,8 +294,36 @@ static InterpretResult run() {
       frame->ip -= offset;
       break;
     }
+    case OP_CALL: {
+      int argCount = READ_BYTE();
+      if (!callValue(peek(argCount), argCount)) {
+        return INTERPRET_RUNTIME_ERROR;
+      }
+      // point the frame to the newest created CallFrame on the stack
+      frame = &vm.frames[vm.frameCount - 1];
+      break;
+    }
     case OP_RETURN: {
-      return INTERPRET_OK;
+      // pop the returned value that the returning function put on the stack
+      Value result = pop();
+      // discard the call frame for the returning function
+      vm.frameCount--;
+
+      // if that was the last CallFrame, the program is done - pop and exit
+      if (vm.frameCount == 0) {
+        pop();
+        return INTERPRET_OK;
+      }
+
+      // discard the slots the callee was using for params and local variables
+      vm.stackTop = frame->slots;
+
+      // add the return value to a new, lower spot on the stack
+      push(result);
+
+      // update the cached fram pointer
+      frame = &vm.frames[vm.frameCount - 1];
+      break;
       }
     }
   }
@@ -270,10 +343,7 @@ InterpretResult interpret(const char* source) {
   // in the new CallFrame, point to the function, initialize its ip to point to the beginning of the function's
   //    bytecode, and set up it's stack window to start at the bottom of the vm's value stack
   push(OBJ_VAL(function));
-  CallFrame* frame = &vm.frames[vm.frameCount++];
-  frame->function = function;
-  frame->ip = function->chunk.code;
-  frame->slots = vm.stack;
+  call(function, 0);
 
   return run();
 }
