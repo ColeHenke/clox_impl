@@ -56,7 +56,11 @@ typedef enum {
 } FunctionType;
 
 // local var state
-typedef struct {
+typedef struct Compiler { // give the name `Compiler` to the struct so that it can be sued for the `enclosing`
+                          //    field's type
+  // treat series of nested Compiler struct like a stack
+  // each Compiler will point back to the one that encloses it back to the root Compiler
+  struct Compiler* enclosing;
   ObjFunction* function;
   FunctionType type;
 
@@ -213,6 +217,9 @@ static void patchJump(int offset) {
 }
 
 static void initCompiler(Compiler* compiler, FunctionType type) {
+  // capture a reference to the no-longer-to-current Compiler
+  compiler->enclosing = current;
+
   compiler->function = NULL;
   compiler->type = type;
   compiler->localCount = 0;
@@ -226,6 +233,12 @@ static void initCompiler(Compiler* compiler, FunctionType type) {
   compiler->function = newFunction();
 
   current = compiler;
+
+  // store the function name from the previous token
+  // store a copy, since the string here must outlive the compiler and persist until runtime
+  if (type != TYPE_SCRIPT) {
+    current->function->name = copyString(parser.previous.start, parser.previous.length);
+  }
 
   // the `locals` array keeps track of what slots are associated with which local variables/temporaries
   // the compiler now claims stack slot zero for its use
@@ -245,9 +258,11 @@ static ObjFunction* endCompiler() {
   // only dump if the parser has errors
   if (!parser.hadError) {
     disassembleChunk(currentChunk(), function->name != NULL ? function->name->chars : "<script>");
-
   }
 #endif
+
+  // when a compiler finishes, pop itself off the stack by restoring the previous Compiler as the new current one
+  current = current->enclosing;
 
   return function;
 }
@@ -369,6 +384,9 @@ static void addLocal(Token name) {
 }
 
 static void markInitialized() {
+  // a top-level function declaration will call this function in that case, there is no local variable to
+  //    be marked as initialized - the function is bound to a global variable
+  if (current->scopeDepth == 0) return;
   current->locals[current->localCount - 1].depth = current->scopeDepth;
 }
 
@@ -458,6 +476,57 @@ static void block() {
   }
 
   consume(TOKEN_RIGHT_BRACE, "Expect '}' after block.");
+}
+
+static void function(FunctionType type) {
+  // to handle compiling functions nested within each other, create a separate Compiler for each
+  //    function being compiled
+  Compiler compiler;
+
+  // set that compiler to the current one
+  initCompiler(&compiler, type);
+  beginScope();
+
+  consume(TOKEN_LEFT_PAREN, "Expect '(' after function name.");
+
+  // handle functon params
+  if (!check(TOKEN_RIGHT_PAREN)) {
+    do {
+      current->function->arity++;
+      if (current->function->arity > 255) {
+        errorAtCurrent("Can't have more than 255 parameters.");
+      }
+      uint8_t constant = parseVariable("Expect parameter name.");
+      defineVariable(constant);
+    } while (match(TOKEN_COMMA));
+  }
+
+  consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameters.");
+  consume(TOKEN_LEFT_BRACE, "Expect '{' before function body.");
+
+  // compile block body
+  // as we do that, all of the functions that emit bytecode write to the chunk owned by the new Compiler's function
+  block();
+
+  // no `endScope()` call here because Compiler is ended completely when the end of a function body is reached
+  // no need to close the lingering outermost scope
+  // store the compiled function object in the surrounding function's constant table
+  ObjFunction* function = endCompiler();
+  emitBytes(OP_CONSTANT, makeConstant(OBJ_VAL(function)));
+}
+
+// functions are first class values - a function declaration stores one on a newly-declared var
+// parse the name like any other variable declaration
+static void funDeclaration() {
+  uint8_t global = parseVariable("Expect function name.");
+
+  // in order to allow a function to refer to its own name inside its body, mark the function's declaration
+  //    variable initialized as soon as the name is compiled
+  markInitialized();
+
+  // compile the rest of the function, parameter list and block body
+  function(TYPE_FUNCTION);
+  defineVariable(global);
 }
 
 static void varDeclaration() {
@@ -621,7 +690,9 @@ static void synchronize() {
 }
 
 static void declaration() {
-  if (match(TOKEN_VAR)) {
+  if (match(TOKEN_FUN)) {
+    funDeclaration();
+  } else if (match(TOKEN_VAR)) {
     varDeclaration();
   } else {
     statement();
