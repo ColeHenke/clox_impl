@@ -7,8 +7,14 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
+#include <time.h>
 
 VM vm;
+
+// native function - yay!
+static Value clockNative(int argCount, Value* args) {
+  return NUMBER_VAL((double)clock() / CLOCKS_PER_SEC);
+}
 
 static void resetStack() {
   vm.stackTop = vm.stack;
@@ -39,6 +45,21 @@ static void runtimeError(const char* format, ...) {
   }
 
   resetStack();
+}
+
+// helper to defin new native functions
+// takes a pointer to a c function and the name that it will be known as in Lox
+static void defineNative(const char* name, NativeFn function) {
+  // push to stack to prevent garbage collector from removing the allocated memory before it is used
+  push(OBJ_VAL(copyString(name, (int)strlen(name))));
+  push(OBJ_VAL(newNative(function)));
+
+  // store the function in a global variable with the given name
+  tableSet(&vm.globals, AS_STRING(vm.stack[0]), vm.stack[1]);
+
+  // pop the temporarily stored values from previous now that we are done with them
+  pop();
+  pop();
 }
 
 static Value peek(int distance) {
@@ -74,6 +95,14 @@ static bool callValue(Value callee, int argCount) {
     switch (OBJ_TYPE(callee)) {
     case OBJ_FUNCTION:
       return call(AS_FUNCTION(callee), argCount);
+    case OBJ_NATIVE: {
+      // if a native function is called, just call it right away, get the result, and add it to the stack
+      NativeFn native = AS_NATIVE(callee);
+      Value result = native(argCount, vm.stackTop - argCount);
+      vm.stackTop -= argCount + 1;
+      push(result);
+      return true;
+    }
     default:
       break; // non-callable object type.
     }
@@ -109,6 +138,8 @@ void initVM() {
 
   // no string interned yet upon vm creation
   initTable(&vm.strings);
+
+  defineNative("clock", clockNative);
 }
 
 void freeVM() {

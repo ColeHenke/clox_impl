@@ -10,11 +10,16 @@
 // make sure value is a function
 #define IS_FUNCTION(value) isObjType(value, OBJ_FUNCTION)
 
+#define IS_NATIVE(value) isObjType(value, OBJ_NATIVE)
+
 // determine if casts from Obj* to ObjString* are safe
 #define IS_STRING(value) isObjType(value, OBJ_STRING)
 
 // cast Value to an ObjFunction pointer
 #define AS_FUNCTION(value) ((ObjFunction*)AS_OBJ(value))
+
+#define AS_NATIVE(value) (((ObjNative*)AS_OBJ(value))->function)
+
 // take a Value that is expected to contain a pointer to a valid ObjString on the heap add retune a ObjString*
 // the second on steps thru that ot return the char array
 #define AS_STRING(value) ((ObjString*)AS_OBJ(value))
@@ -22,6 +27,7 @@
 
 typedef enum {
   OBJ_FUNCTION,
+  OBJ_NATIVE,
   OBJ_STRING,
 } ObjType;
 
@@ -38,6 +44,12 @@ typedef struct {
   ObjString* name;
 } ObjFunction;
 
+typedef Value (*NativeFn)(int argCount, Value* args);
+
+typedef struct {
+  Obj obj;
+  NativeFn function;
+} ObjNative;
 
 struct ObjString {
   Obj obj;
@@ -48,6 +60,7 @@ struct ObjString {
 };
 
 ObjFunction* newFunction();
+ObjNative* newNative(NativeFn function);
 ObjString* takeString(char* chars, int length);
 ObjString* copyString(const char* chars, int length);
 void printObject(Value value);
