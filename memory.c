@@ -16,6 +16,13 @@ void* reallocate(void* pointer, size_t old_size, size_t newSize) {
 // return borrowed bits back to the OS
 static void freeObject(Obj* object) {
   switch (object->type) {
+  case OBJ_CLOSURE: {
+    // only free the ObjClosure itself and not the ObjFunction - the closure doesn't own the function
+    // there can be multiple closures that reference the same function - ObjFunction can't be freed until all
+    //    objects that reference it are gone, even the surrounding function whose constant table contains it
+    FREE(ObjClosure, object);
+    break;
+  }
   case OBJ_FUNCTION: {
     // don’t need to explicitly free the function’s name because it’s an ObjString
     // that means we can let the garbage collector manage its lifetime - once it's made

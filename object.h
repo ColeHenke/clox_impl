@@ -7,6 +7,8 @@
 
 #define OBJ_TYPE(value) (AS_OBJ(value)->type)
 
+#define IS_CLOSURE(value) isObjType(value, OBJ_CLOSURE)
+
 // make sure value is a function
 #define IS_FUNCTION(value) isObjType(value, OBJ_FUNCTION)
 
@@ -14,6 +16,8 @@
 
 // determine if casts from Obj* to ObjString* are safe
 #define IS_STRING(value) isObjType(value, OBJ_STRING)
+
+#define AS_CLOSURE(value) ((ObjClosure*)AS_OBJ(value))
 
 // cast Value to an ObjFunction pointer
 #define AS_FUNCTION(value) ((ObjFunction*)AS_OBJ(value))
@@ -26,6 +30,7 @@
 #define AS_CSTRING(value) (((ObjString*)AS_OBJ(value))->chars)
 
 typedef enum {
+  OBJ_CLOSURE,
   OBJ_FUNCTION,
   OBJ_NATIVE,
   OBJ_STRING,
@@ -59,6 +64,12 @@ struct ObjString {
   uint32_t hash;
 };
 
+typedef struct {
+  Obj obj;
+  ObjFunction* function;
+} ObjClosure;
+
+ObjClosure* newClosure(ObjFunction* function);
 ObjFunction* newFunction();
 ObjNative* newNative(NativeFn function);
 ObjString* takeString(char* chars, int length);

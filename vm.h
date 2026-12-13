@@ -15,7 +15,7 @@
 // locals and and where the caller should resume
 // created each time a function is called
 typedef struct {
-  ObjFunction* function; // pointer to the function being called
+  ObjClosure* closure; // pointer to the function/closure being called
                          //   will be used to look up constants an' stuff
 
   uint8_t* ip; // instead of storing the the return address in the callee's frame, the caller

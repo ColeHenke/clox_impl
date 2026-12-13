@@ -33,7 +33,7 @@ static void runtimeError(const char* format, ...) {
   // print a stack trace on runtime errors
   for (int i = vm.frameCount - 1; i >= 0; i--) {
     CallFrame* frame = &vm.frames[i];
-    ObjFunction* function = frame->function;
+    ObjFunction* function = frame->closure->function;
     size_t instruction = frame->ip - function->chunk.code - 1;
     fprintf(stderr, "[line %d] in ",
             function->chunk.lines[instruction]);
@@ -66,11 +66,11 @@ static Value peek(int distance) {
   return vm.stackTop[-1 - distance];
 }
 
-static bool call(ObjFunction* function, int argCount) {
+static bool call(ObjClosure* closure, int argCount) {
   // if user passed in too many or too few args - error at runtime
-  if (argCount != function->arity) {
+  if (argCount != closure->function->arity) {
     runtimeError("Expected %d arguments but got %d.",
-        function->arity, argCount);
+        closure->function->arity, argCount);
     return false;
   }
 
@@ -84,8 +84,8 @@ static bool call(ObjFunction* function, int argCount) {
   //    to the beginning of the function's bytecode, and sets up the `slots` pointer to give the frame its window
   //    into the stack
   CallFrame* frame = &vm.frames[vm.frameCount++];
-  frame->function = function;
-  frame->ip = function->chunk.code;
+  frame->closure = closure;
+  frame->ip = closure->function->chunk.code;
   frame->slots = vm.stackTop - argCount - 1;
   return true;
 }
@@ -93,8 +93,8 @@ static bool call(ObjFunction* function, int argCount) {
 static bool callValue(Value callee, int argCount) {
   if (IS_OBJ(callee)) {
     switch (OBJ_TYPE(callee)) {
-    case OBJ_FUNCTION:
-      return call(AS_FUNCTION(callee), argCount);
+    case OBJ_CLOSURE:
+      return call(AS_CLOSURE(callee), argCount);
     case OBJ_NATIVE: {
       // if a native function is called, just call it right away, get the result, and add it to the stack
       NativeFn native = AS_NATIVE(callee);
@@ -160,7 +160,7 @@ static InterpretResult run() {
     (uint16_t)((frame->ip[-2] << 8) | frame->ip[-1]))
 
 // reads the next byte from the bytecode and looks up the corresponding value in the chunk's constant table
-#define READ_CONSTANT() (frame->function->chunk.constants.values[READ_BYTE()])
+#define READ_CONSTANT() (frame->closure->function->chunk.constants.values[READ_BYTE()])
 
 // reads a one-byte operand from he bytecode chunk
 // that gets treated as an index into the chunk's constant table and returns a string at that index
@@ -185,7 +185,7 @@ static InterpretResult run() {
     }
     printf("\n");
 
-    disassembleInstruction(&frame->function->chunk, (int)(frame->ip - frame->function->chunk.code));
+    disassembleInstruction(&frame->closure->function->chunk, (int)(frame->ip - frame->closure->function->chunk.code));
 #endif // DEBUG_TRACE_EXECUTION
 
     uint8_t instruction;
@@ -334,6 +334,14 @@ static InterpretResult run() {
       frame = &vm.frames[vm.frameCount - 1];
       break;
     }
+    case OP_CLOSURE: {
+      // load compiled function to the constant table, wrap th function in a new ObjClosure and push the result
+      //    onto the stack
+      ObjFunction* function = AS_FUNCTION(READ_CONSTANT());
+      ObjClosure* closure = newClosure(function);
+      push(OBJ_VAL(closure));
+      break;
+    }
     case OP_RETURN: {
       // pop the returned value that the returning function put on the stack
       Value result = pop();
@@ -374,7 +382,10 @@ InterpretResult interpret(const char* source) {
   // in the new CallFrame, point to the function, initialize its ip to point to the beginning of the function's
   //    bytecode, and set up it's stack window to start at the bottom of the vm's value stack
   push(OBJ_VAL(function));
-  call(function, 0);
+  ObjClosure* closure = newClosure(function);
+  pop();
+  push(OBJ_VAL(closure));
+  call(closure, 0);
 
   return run();
 }

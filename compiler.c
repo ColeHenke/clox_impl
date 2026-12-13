@@ -535,7 +535,9 @@ static void function(FunctionType type) {
   // no need to close the lingering outermost scope
   // store the compiled function object in the surrounding function's constant table
   ObjFunction* function = endCompiler();
-  emitBytes(OP_CONSTANT, makeConstant(OBJ_VAL(function)));
+
+  // create a new closure to wrap a function at the end of function declaration
+  emitBytes(OP_CLOSURE, makeConstant(OBJ_VAL(function)));
 }
 
 // functions are first class values - a function declaration stores one on a newly-declared var
