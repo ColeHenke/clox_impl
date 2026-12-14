@@ -45,6 +45,7 @@ struct Obj {
 typedef struct {
   Obj obj;
   int arity; // number of parameters the function expects
+  int upvalueCount;
   Chunk chunk;
   ObjString* name;
 } ObjFunction;

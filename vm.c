@@ -370,7 +370,7 @@ static InterpretResult run() {
 #undef READ_SHORT
 #undef READ_CONSTANT
 #undef READ_STRING
-#undef BINARY_OP
+#undef BINARY_OPœ
 }
 
 InterpretResult interpret(const char* source) {
