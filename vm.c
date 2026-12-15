@@ -111,6 +111,12 @@ static bool callValue(Value callee, int argCount) {
   return false;
 }
 
+// need to grabs
+static ObjUpvalue* captureUpvalue(Value* local) {
+  ObjUpvalue* createdUpvalue = newUpvalue(local);
+  return createdUpvalue;
+}
+
 static bool isFalsey(Value value) {
   return IS_NIL(value) || (IS_BOOL(value) && !AS_BOOL(value));
 }
@@ -254,6 +260,16 @@ static InterpretResult run() {
       }
       break;
     }
+    case OP_GET_UPVALUE: {
+      uint8_t slot = READ_BYTE();
+      push(*frame->closure->upvalues[slot]->location);
+      break;
+    }
+    case OP_SET_UPVALUE: {
+      uint8_t slot = READ_BYTE();
+      *frame->closure->upvalues[slot]->location = peek(0);
+      break;
+    }
     case OP_EQUAL: {
       Value b = pop();
       Value a = pop();
@@ -340,6 +356,24 @@ static InterpretResult run() {
       ObjFunction* function = AS_FUNCTION(READ_CONSTANT());
       ObjClosure* closure = newClosure(function);
       push(OBJ_VAL(closure));
+
+      // iterate over each upvalue the closer expects. for each, read a pair of operand bytes
+      for (int i = 0; i < closure->upvalueCount; i++) {
+        uint8_t isLocal = READ_BYTE();
+        uint8_t index = READ_BYTE();
+        if (isLocal) {
+          // if the upvalue closes over a local variable in the enclosing function, delegate to `captureUpvalues`
+          // pass in a pointer to the captured local's slot in the surrounding function's stack window offsetting
+          //    by index moves that to the local slot that we want to capture
+          closure->upvalues[i] = captureUpvalue(frame->slots + index);
+        } else {
+          // otherwise, capture an upvalue from the surrounding function.
+          // at this moment in time, the current function is the surrounding one which means the current function's
+          //    closure is stored in the CallFrame at the top of the callstack. it can be read from the `frame`
+          //    local variable
+          closure->upvalues[i] = frame->closure->upvalues[index];
+        }
+      }
       break;
     }
     case OP_RETURN: {

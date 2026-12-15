@@ -34,6 +34,7 @@ typedef enum {
   OBJ_FUNCTION,
   OBJ_NATIVE,
   OBJ_STRING,
+  OBJ_UPVALUE
 } ObjType;
 
 struct Obj {
@@ -65,9 +66,18 @@ struct ObjString {
   uint32_t hash;
 };
 
+typedef struct ObjUpvalue {
+  Obj obj;
+  Value* location; // points to the closed-over variable
+} ObjUpvalue;
+
 typedef struct {
   Obj obj;
   ObjFunction* function;
+  ObjUpvalue** upvalues;
+  int upvalueCount; // this is redundant since the count is also stored in the ObjFunction that is referenced by
+                    //    the ObjClosure - it's for the GC - it may need to know the upvalue array size
+                    //    after the closure's ObjFunction has already been freed
 } ObjClosure;
 
 ObjClosure* newClosure(ObjFunction* function);
@@ -75,6 +85,7 @@ ObjFunction* newFunction();
 ObjNative* newNative(NativeFn function);
 ObjString* takeString(char* chars, int length);
 ObjString* copyString(const char* chars, int length);
+ObjUpvalue* newUpvalue(Value* slot);
 void printObject(Value value);
 
 // have this logic in a separate function because it uses `value` twice
