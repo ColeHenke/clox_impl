@@ -1,8 +1,22 @@
 #include <stdlib.h>
+#include "vm.h"
+
+#ifdef DEBUG_LOG_GC
+#include <stdio.h>
+#include "debug.h"
+#endif
 
 #include "memory.h"
 
-void* reallocate(void* pointer, size_t old_size, size_t newSize) {
+void* reallocate(void* pointer, size_t oldSize, size_t newSize) {
+
+  // perform garbage collection right before allocating memory
+  if (newSize > oldSize) {
+#ifdef DEBUG_STRESS_GC
+    collectGarbage();
+#endif
+  }
+
   if (newSize == 0) {
     free(pointer);
     return NULL;
@@ -15,6 +29,10 @@ void* reallocate(void* pointer, size_t old_size, size_t newSize) {
 
 // return borrowed bits back to the OS
 static void freeObject(Obj* object) {
+#ifdef DEBUG_LOG_GC
+  printf("%p free type %d\n", (void*)object, object->type);
+#endif
+
   switch (object->type) {
     case OBJ_CLOSURE: {
       // ObjClosure does not own the ObjUpvalue objects themselves, but does own the array that has the
@@ -50,6 +68,18 @@ static void freeObject(Obj* object) {
       FREE(ObjUpvalue, object);
       break;
   }
+}
+
+void collectGarbage() {
+  // log when a collection run begins
+#ifdef DEBUG_LOG_GC
+  printf("-- gc begin\n");
+#endif
+
+  // log when a collection run ends
+#ifdef DEBUG_LOG_GC
+  printf("-- gc end\n");
+#endif
 }
 
 // walk the linked list and free the objects

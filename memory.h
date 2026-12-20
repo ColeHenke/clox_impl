@@ -17,6 +17,7 @@
   reallocate(pointer, sizeof(type) * oldCount, 0)
 
 void* reallocate(void* pointer, size_t old_size, size_t newSize);
+void collectGarbage();
 void freeObjects();
 
 #endif //CLOX_IMPL_MEMORY_H
