@@ -39,6 +39,9 @@ typedef struct {
   Table globals;
   Table strings;
 
+  // head of the linked list of upvalues on the heap
+  ObjUpvalue* openUpvalues;
+
   // pointer to head of intrusive list
   Obj* objects;
 } VM;

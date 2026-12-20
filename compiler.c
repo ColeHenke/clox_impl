@@ -47,6 +47,7 @@ typedef struct {
   Token name;
   // scope depth of where the var was declared
   int depth;
+  bool isCaptured; // is this local captured by an UpValue
 } Local;
 
 typedef struct {
@@ -253,6 +254,8 @@ static void initCompiler(Compiler* compiler, FunctionType type) {
   Local* local = &current->locals[current->localCount++];
   local->depth = 0;
   local->name.start = "";
+  // slot zero local that the compiler initially declares is not captured
+  local->isCaptured = false;
   local->name.length = 0;
 }
 
@@ -286,7 +289,12 @@ static void endScope() {
 
   // remove the the variables that are declared in the scope being ended
   while (current->localCount > 0 && current->locals[current->localCount - 1].depth > current->scopeDepth) {
-    emitByte(OP_POP);
+    // locals that were captured by upvalue need to get moved to the heap
+    if (current->locals[current->localCount - 1].isCaptured) {
+      emitByte(OP_CLOSE_UPVALUE);
+    } else {
+      emitByte(OP_POP);
+    }
     current->localCount--;
   }
 }
@@ -426,6 +434,8 @@ static int resolveUpvalue(Compiler* compiler, Token* name) {
   // otherwise, try to resolve the identifier as a local variable in the enclosing compiler
   int local = resolveLocal(compiler->enclosing, name);
   if (local != -1) {
+    // mark a local as captured if we end up creating an upvalue for it
+    compiler->enclosing->locals[local].isCaptured = true;
     return addUpvalue(compiler, (uint8_t)local, true);
   }
 
@@ -454,6 +464,7 @@ static void addLocal(Token name) {
   // store the variable name and the depth of the scope that owns the variable
   local->name = name;
   local->depth = -1;
+  local->isCaptured = false;
 }
 
 static void markInitialized() {

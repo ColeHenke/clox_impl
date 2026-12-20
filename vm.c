@@ -21,6 +21,9 @@ static void resetStack() {
 
   // CallFrame is empty when vm starts up
   vm.frameCount = 0;
+
+  // zero heap-allocated values on the heap on VM startup
+  vm.openUpvalues = NULL;
 }
 
 static void runtimeError(const char* format, ...) {
@@ -113,8 +116,54 @@ static bool callValue(Value callee, int argCount) {
 
 // need to grabs
 static ObjUpvalue* captureUpvalue(Value* local) {
+  // whenever we close over a local variable, we need to see if it exists already on the linked list
+  ObjUpvalue* prevUpvalue = NULL;
+  ObjUpvalue* upvalue = vm.openUpvalues;
+  // start at the head of the list which is the upvalue closest to the top of the stack
+  // track the previous upvalue in case the we need to do an insertion
+  // three reasons for exiting the loop
+  //   1. local slot is stopped at the one that we are looking for
+  //   2. we looked thru all the upvalues
+  //   3. we found an upvalue whose local slot is below the one that we are looking for
+  //      since the list is sorted, that means that we've gone past the slot that we are looking for, so there
+  //          must not be an existing upvalue for it
+  while (upvalue != NULL && upvalue->location > local) {
+    prevUpvalue = upvalue;
+    upvalue = upvalue->next;
+  }
+
+  if (upvalue != NULL && upvalue->location == local) {
+    return upvalue;
+  }
+
   ObjUpvalue* createdUpvalue = newUpvalue(local);
+
+  // in the event of 2 or 3, create a new upvalue for our local slot and insert it into the list
+  createdUpvalue->next = upvalue;
+
+  if (prevUpvalue == NULL) {
+    vm.openUpvalues = createdUpvalue;
+  } else {
+    prevUpvalue->next = createdUpvalue;
+  }
+
   return createdUpvalue;
+}
+
+// takes a pointer to a stack slot
+// closes every value it can find that points to the stack slot (or any slot above it on the stack)
+static void closeUpvalues(Value* last) {
+  // walk the list of open upvalues, top to bottom
+  // if an upvalue's location points into the range of slots we're closing, we close the upvalue
+  // otherwise, when reaching an upvalue outside the range, we stop
+  while (vm.openUpvalues != NULL && vm.openUpvalues->location >= last) {
+    ObjUpvalue* upvalue = vm.openUpvalues;
+    // to close an upvalue, copy the variable's value into the `closed` field
+    upvalue->closed = *upvalue->location;
+    // and then update the location to the the ObjUpvalues own `closed` field
+    upvalue->location = &upvalue->closed;
+    vm.openUpvalues = upvalue->next;
+  }
 }
 
 static bool isFalsey(Value value) {
@@ -376,9 +425,15 @@ static InterpretResult run() {
       }
       break;
     }
+    case OP_CLOSE_UPVALUE:
+      // when we hit this instruction, the value to be hoisted is at the top of the stack
+      closeUpvalues(vm.stackTop - 1);
+      pop(); // discard stack slot after that one is hoisted
+      break;
     case OP_RETURN: {
       // pop the returned value that the returning function put on the stack
       Value result = pop();
+      closeUpvalues(frame->slots);
       // discard the call frame for the returning function
       vm.frameCount--;
 

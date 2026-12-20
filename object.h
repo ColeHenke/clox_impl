@@ -69,6 +69,8 @@ struct ObjString {
 typedef struct ObjUpvalue {
   Obj obj;
   Value* location; // points to the closed-over variable
+  Value closed;
+  struct ObjUpvalue* next; // holds locals that are allocated on the heap - linked list
 } ObjUpvalue;
 
 typedef struct {
