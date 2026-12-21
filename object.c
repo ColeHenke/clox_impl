@@ -15,6 +15,7 @@
 static Obj* allocateObject(size_t size, ObjType type) {
   Obj* object = (Obj*)reallocate(NULL, 0, size);
   object->type = type;
+  object->isMarked = false;
 
   // insert an Obj to the intrusive list
   object->next = vm.objects;

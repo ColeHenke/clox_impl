@@ -39,6 +39,7 @@ typedef enum {
 
 struct Obj {
   ObjType type;
+  bool isMarked;
   // points to the next Obj in the chain
   struct Obj* next;
 };

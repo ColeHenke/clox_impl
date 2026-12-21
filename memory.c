@@ -6,6 +6,7 @@
 #include "debug.h"
 #endif
 
+#include "compiler.h"
 #include "memory.h"
 
 void* reallocate(void* pointer, size_t oldSize, size_t newSize) {
@@ -25,6 +26,25 @@ void* reallocate(void* pointer, size_t oldSize, size_t newSize) {
   void* result = realloc(pointer, newSize);
   if (result == NULL) exit(1);
   return result;
+}
+
+// mark an object as visited
+void markObject(Obj* object) {
+  // NULL check is needed here because the object being pointed to could be optional
+  if (object == NULL) return;
+
+#ifdef DEBUG_LOG_GC
+  printf("%p mark ", (void*)object);
+  printValue(OBJ_VAL(object));
+  printf("\n");
+#endif
+
+  object->isMarked = true;
+}
+
+// ensure the value is actually on the heap
+void markValue(Value value) {
+  if (IS_OBJ(value)) markObject(AS_OBJ(value));
 }
 
 // return borrowed bits back to the OS
@@ -70,11 +90,37 @@ static void freeObject(Obj* object) {
   }
 }
 
+static void markRoots() {
+  // most roots/temporaries are on the stack, so start by walking that. for each, mark it
+  for (Value* slot = vm.stack; slot < vm.stackTop; slot++) {
+    markValue(*slot);
+  }
+
+  // the vm maintains a separate stack of call frames, each of which contains a pointer to the closure being called
+  // since the vm uses those pointers to access constants and upvalues, then closure need to be kept around
+  for (int i = 0; i < vm.frameCount; i++) {
+    markObject((Obj*)vm.frames[i].closure);
+  }
+
+  // the open upvalue list is another set of value s the vm has access to
+  for (ObjUpvalue* upvalue = vm.openUpvalues; upvalue != NULL; upvalue = upvalue->next) {
+    markObject((Obj*)upvalue);
+  }
+
+  // another main source of roots are global variables
+  markTable(&vm.globals);
+
+  // the compiler can grab memory from the heap for literals and the constant table
+  markCompilerRoots();
+}
+
 void collectGarbage() {
   // log when a collection run begins
 #ifdef DEBUG_LOG_GC
   printf("-- gc begin\n");
 #endif
+
+  markRoots();
 
   // log when a collection run ends
 #ifdef DEBUG_LOG_GC
