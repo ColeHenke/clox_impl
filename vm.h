@@ -44,6 +44,11 @@ typedef struct {
 
   // pointer to head of intrusive list
   Obj* objects;
+
+  // tri-color memory allocation values
+  int grayCount;
+  int grayCapacity;
+  Obj** grayStack;
 } VM;
 
 typedef enum {

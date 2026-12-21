@@ -33,6 +33,9 @@ void markObject(Obj* object) {
   // NULL check is needed here because the object being pointed to could be optional
   if (object == NULL) return;
 
+  // prevent objects in a cycle on the reference graph from being continually marked or added to the gray stack
+  if (object->isMarked) return;
+
 #ifdef DEBUG_LOG_GC
   printf("%p mark ", (void*)object);
   printValue(OBJ_VAL(object));
@@ -40,11 +43,72 @@ void markObject(Obj* object) {
 #endif
 
   object->isMarked = true;
+
+  // tri-color allocation
+  if (vm.grayCapacity < vm.grayCount + 1) {
+    vm.grayCapacity = GROW_CAPACITY(vm.grayCapacity);
+    // we manage the memory allocated to the gray stack, NOT the garbage collector
+    vm.grayStack = (Obj**)realloc(vm.grayStack, sizeof(Obj*) * vm.grayCapacity);
+
+    // if we can't create or grow the gray stack, fail
+    if (vm.grayStack == NULL) exit(1);
+  }
+
+  vm.grayStack[vm.grayCount++] = object;
 }
 
 // ensure the value is actually on the heap
 void markValue(Value value) {
   if (IS_OBJ(value)) markObject(AS_OBJ(value));
+}
+
+// trace the references that belong to a function
+static void markArray(ValueArray* array) {
+  for (int i = 0; i < array->count; i++) {
+    markValue(array->values[i]);
+  }
+}
+
+// mark off objects with no references
+// we don’t set any state in the traversed object itself
+// there is no direct encoding of “black” in the object’s state
+// a black object is any object whose isMarked field is set and that is no longer in the gray stack
+static void blackenObject(Obj* object) {
+
+#ifdef DEBUG_LOG_GC
+  printf("%p blacken ", (void*)object);
+  printValue(OBJ_VAL(object));
+  printf("\n");
+#endif
+
+  switch (object->type) {
+    case OBJ_CLOSURE: {
+      ObjClosure* closure = (ObjClosure*)object;
+      // trace the reference to the function it wraps in addition to the array of pointers and upvalues it captures
+      markObject((Obj*)closure->function);
+      for (int i = 0; i < closure->upvalueCount; i++) {
+        markObject((Obj*)closure->upvalues[i]);
+      }
+      break;
+    }
+    case OBJ_FUNCTION: {
+      ObjFunction* function = (ObjFunction*)object;
+      // trace both the function name and the elements in its constant table
+      markObject((Obj*)function->name);
+      markArray(&function->chunk.constants);
+      break;
+    }
+    case OBJ_UPVALUE:
+      // when an upvalue is closed, it has a reference to a closed-over value
+      // since hte value is no longer on the stack, we need to trace teh reference to it from the upvalue
+      markValue(((ObjUpvalue*)object)->closed);
+      break;
+    // strings and native function objects contain no outgoing references
+    // so there is nothing to traverse
+    case OBJ_NATIVE:
+    case OBJ_STRING:
+      break;
+  }
 }
 
 // return borrowed bits back to the OS
@@ -114,6 +178,14 @@ static void markRoots() {
   markCompilerRoots();
 }
 
+// until the stack empties, keep pulling out gray objects, traversing references, and marking them black
+static void traceReferences() {
+  while (vm.grayCount > 0) {
+    Obj* object = vm.grayStack[--vm.grayCount];
+    blackenObject(object);
+  }
+}
+
 void collectGarbage() {
   // log when a collection run begins
 #ifdef DEBUG_LOG_GC
@@ -121,6 +193,7 @@ void collectGarbage() {
 #endif
 
   markRoots();
+  traceReferences();
 
   // log when a collection run ends
 #ifdef DEBUG_LOG_GC
@@ -136,4 +209,6 @@ void freeObjects() {
     freeObject(object);
     object = next;
   }
+
+  free(vm.grayStack);
 }

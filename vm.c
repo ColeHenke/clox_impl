@@ -191,6 +191,10 @@ void initVM() {
   vm.objects = NULL;
   initTable(&vm.globals);
 
+  vm.grayCount = 0;
+  vm.grayCapacity = 0;
+  vm.grayStack = NULL;
+
   // no string interned yet upon vm creation
   initTable(&vm.strings);
 
