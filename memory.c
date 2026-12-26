@@ -186,6 +186,34 @@ static void traceReferences() {
   }
 }
 
+static void sweep() {
+  Obj* previous = NULL;
+  Obj* object = vm.objects;
+
+  // walk thru the linked list of every heap object
+  while (object != NULL) {
+
+    // object is marked (black) ignore and move past it
+    if (object->isMarked) {
+      // unmark for the next collection cycle
+      object->isMarked = false;
+
+      previous = object;
+      object = object->next;
+    } else {
+      // if unmarked (white) unlink and free its memory
+      Obj* unreached = object;
+      object = object->next;
+      if (previous != NULL) {
+        previous->next = object;
+      } else {
+        vm.objects = object;
+      }
+      freeObject(unreached);
+    }
+  }
+}
+
 void collectGarbage() {
   // log when a collection run begins
 #ifdef DEBUG_LOG_GC
@@ -194,6 +222,12 @@ void collectGarbage() {
 
   markRoots();
   traceReferences();
+
+  // check string table as well
+  tableRemoveWhite(&vm.strings);
+
+  // remove `white` objects
+  sweep();
 
   // log when a collection run ends
 #ifdef DEBUG_LOG_GC

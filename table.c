@@ -145,6 +145,16 @@ ObjString* tableFindString(Table* table, const char* chars, int length, uint32_t
   }
 }
 
+// check the string table for white objects to be removed
+void tableRemoveWhite(Table* table) {
+  for (int i = 0; i < table->capacity; i++) {
+    Entry* entry = &table->entries[i];
+    if (entry->key != NULL && !entry->key->obj.isMarked) {
+      tableDelete(table, entry->key);
+    }
+  }
+}
+
 // walk the entry array and mark the value for each one
 // mark the key strings for each entry as well
 void markTable(Table* table) {
