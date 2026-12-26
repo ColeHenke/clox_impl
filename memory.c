@@ -9,13 +9,22 @@
 #include "compiler.h"
 #include "memory.h"
 
+#define GC_HEAP_GROW_FACTOR 2
+
 void* reallocate(void* pointer, size_t oldSize, size_t newSize) {
+
+  // adjust counter everytime we allocate or free some memory
+  vm.bytesAllocated += newSize - oldSize;
 
   // perform garbage collection right before allocating memory
   if (newSize > oldSize) {
 #ifdef DEBUG_STRESS_GC
     collectGarbage();
 #endif
+  }
+
+  if (vm.bytesAllocated > vm.nextGC) {
+    collectGarbage();
   }
 
   if (newSize == 0) {
@@ -218,6 +227,7 @@ void collectGarbage() {
   // log when a collection run begins
 #ifdef DEBUG_LOG_GC
   printf("-- gc begin\n");
+  size_t before = vm.bytesAllocated;
 #endif
 
   markRoots();
@@ -229,9 +239,13 @@ void collectGarbage() {
   // remove `white` objects
   sweep();
 
+  vm.nextGC = vm.bytesAllocated * GC_HEAP_GROW_FACTOR;
+
   // log when a collection run ends
 #ifdef DEBUG_LOG_GC
   printf("-- gc end\n");
+  printf("   collected %zu bytes (from %zu to %zu) next at %zu\n",
+    before - vm.bytesAllocated, before, vm.bytesAllocated, vm.nextGC);
 #endif
 }
 

@@ -189,6 +189,10 @@ void initVM() {
 
   // no allocated objects on vm start
   vm.objects = NULL;
+
+  vm.bytesAllocated = 0;
+  vm.nextGC = 1024 * 1024; // arbitrary value
+
   initTable(&vm.globals);
 
   vm.grayCount = 0;
