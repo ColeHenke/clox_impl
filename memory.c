@@ -112,6 +112,15 @@ static void blackenObject(Obj* object) {
       markArray(&function->chunk.constants);
       break;
     }
+    case OBJ_INSTANCE: {
+      // if the instance is alive, we need to keep its class around
+      // we also need to keep every object referenced by the instance's fields
+      // most live objects that are not roots are reachable b/c some instance refers to an object in a field
+      ObjInstance* instance = (ObjInstance*)object;
+      markObject((Obj*)instance->klass);
+      markTable(&instance->fields);
+      break;
+    }
     case OBJ_UPVALUE:
       // when an upvalue is closed, it has a reference to a closed-over value
       // since hte value is no longer on the stack, we need to trace teh reference to it from the upvalue
@@ -153,6 +162,14 @@ static void freeObject(Obj* object) {
       ObjFunction* function = (ObjFunction*)object;
       freeChunk(&function->chunk);
       FREE(ObjFunction, object);
+      break;
+    }
+    case OBJ_INSTANCE: {
+      ObjInstance* instance = (ObjInstance*)object;
+      // only free the table itself, not its entries since there may be other references to those objects
+      // if there are no other references, we cna count on the garbage collector to take care of them
+      freeTable(&instance->fields);
+      FREE(ObjInstance, object);
       break;
     }
     case OBJ_NATIVE:

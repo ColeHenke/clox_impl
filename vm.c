@@ -96,6 +96,13 @@ static bool call(ObjClosure* closure, int argCount) {
 static bool callValue(Value callee, int argCount) {
   if (IS_OBJ(callee)) {
     switch (OBJ_TYPE(callee)) {
+      // if the value being called—the object that results when evaluating the expression to
+      //    the left of the opening parenthesis—is a class, then we treat it as a constructor call
+    case OBJ_CLASS: {
+      ObjClass* klass = AS_CLASS(callee);
+      vm.stackTop[-argCount - 1] = OBJ_VAL(newInstance(klass));
+      return true;
+    }
     case OBJ_CLOSURE:
       return call(AS_CLOSURE(callee), argCount);
     case OBJ_NATIVE: {

@@ -3,6 +3,7 @@
 
 #include "chunk.h"
 #include "common.h"
+#include "table.h"
 #include "value.h"
 
 #define OBJ_TYPE(value) (AS_OBJ(value)->type)
@@ -13,6 +14,8 @@
 
 // make sure value is a function
 #define IS_FUNCTION(value) isObjType(value, OBJ_FUNCTION)
+
+#define IS_INSTANCE(value) isObjType(value, OBJ_INSTANCE)
 
 #define IS_NATIVE(value) isObjType(value, OBJ_NATIVE)
 
@@ -26,6 +29,8 @@
 // cast Value to an ObjFunction pointer
 #define AS_FUNCTION(value) ((ObjFunction*)AS_OBJ(value))
 
+#define AS_INSTANCE(value) ((ObjInstance*)AS_OBJ(value))
+
 #define AS_NATIVE(value) (((ObjNative*)AS_OBJ(value))->function)
 
 // take a Value that is expected to contain a pointer to a valid ObjString on the heap add retune a ObjString*
@@ -37,6 +42,7 @@ typedef enum {
   OBJ_CLASS,
   OBJ_CLOSURE,
   OBJ_FUNCTION,
+  OBJ_INSTANCE,
   OBJ_NATIVE,
   OBJ_STRING,
   OBJ_UPVALUE
@@ -93,9 +99,16 @@ typedef struct {
   ObjString* name;
 } ObjClass;
 
+typedef struct {
+  Obj obj;
+  ObjClass* klass; // instances know their class
+  Table fields; // each class instance will store its fields via a hash table
+} ObjInstance;
+
 ObjClass* newClass(ObjString* name);
 ObjClosure* newClosure(ObjFunction* function);
 ObjFunction* newFunction();
+ObjInstance* newInstance(ObjClass* klass);
 ObjNative* newNative(NativeFn function);
 ObjString* takeString(char* chars, int length);
 ObjString* copyString(const char* chars, int length);
