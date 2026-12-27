@@ -440,6 +440,9 @@ static InterpretResult run() {
       closeUpvalues(vm.stackTop - 1);
       pop(); // discard stack slot after that one is hoisted
       break;
+    case OP_CLASS:
+      push(OBJ_VAL(newClass(READ_STRING())));
+      break;
     case OP_RETURN: {
       // pop the returned value that the returning function put on the stack
       Value result = pop();

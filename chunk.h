@@ -35,6 +35,7 @@ typedef enum {
   OP_CALL,
   OP_CLOSURE,
   OP_CLOSE_UPVALUE,
+  OP_CLASS,
   // return from current function
   // one byte - opcode
   OP_RETURN

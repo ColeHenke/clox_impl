@@ -616,6 +616,27 @@ static void function(FunctionType type) {
   }
 }
 
+// class declaration parsing
+static void classDeclaration() {
+  // name of the class - comes after the `class` keyword
+  consume(TOKEN_IDENTIFIER, "Expect class name.");
+
+  // class name needs to remain somewhere the runtime can find it in order to do stuff like print the class name
+  uint8_t nameConstant = identifierConstant(&parser.previous);
+  declareVariable();
+
+  // instruction create the class at runtime
+  emitBytes(OP_CLASS, nameConstant);
+
+  // define the variable for the class's name
+  // allows users to refer to the containing class in its own methods
+  defineVariable(nameConstant);
+
+  // compile the body - empty for now
+  consume(TOKEN_LEFT_BRACE, "Expect '{' before class body.");
+  consume(TOKEN_RIGHT_BRACE, "Expect '}' after class body.");
+}
+
 // functions are first class values - a function declaration stores one on a newly-declared var
 // parse the name like any other variable declaration
 static void funDeclaration() {
@@ -807,7 +828,9 @@ static void synchronize() {
 }
 
 static void declaration() {
-  if (match(TOKEN_FUN)) {
+  if (match(TOKEN_CLASS)) {
+    classDeclaration();
+  } else if (match(TOKEN_FUN)) {
     funDeclaration();
   } else if (match(TOKEN_VAR)) {
     varDeclaration();
