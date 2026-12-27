@@ -91,6 +91,11 @@ static void blackenObject(Obj* object) {
 #endif
 
   switch (object->type) {
+    case OBJ_CLASS: {
+      ObjClass* klass = (ObjClass*)object;
+      markObject((Obj*)klass->name);
+      break;
+    }
     case OBJ_CLOSURE: {
       ObjClosure* closure = (ObjClosure*)object;
       // trace the reference to the function it wraps in addition to the array of pointers and upvalues it captures
@@ -127,6 +132,10 @@ static void freeObject(Obj* object) {
 #endif
 
   switch (object->type) {
+    case OBJ_CLASS: {
+      FREE(ObjClass, object);
+      break;
+    }
     case OBJ_CLOSURE: {
       // ObjClosure does not own the ObjUpvalue objects themselves, but does own the array that has the
       //    pointers to those upvalues
