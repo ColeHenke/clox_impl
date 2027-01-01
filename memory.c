@@ -224,6 +224,9 @@ static void markRoots() {
 
   // the compiler can grab memory from the heap for literals and the constant table
   markCompilerRoots();
+
+  // make the `init` string a root so it does not get collected
+  markObject((Obj*)vm.initString);
 }
 
 // until the stack empties, keep pulling out gray objects, traversing references, and marking them black

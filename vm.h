@@ -42,6 +42,8 @@ typedef struct {
   // head of the linked list of upvalues on the heap
   ObjUpvalue* openUpvalues;
 
+  ObjString* initString;
+
   // tuning the GC
   size_t bytesAllocated; // total number of bytes of managed memory the vm has allocated
   size_t nextGC; // threshold that triggers the next collection cycle

@@ -56,9 +56,10 @@ typedef struct {
   bool isLocal;
 } Upvalue;
 
-// lets the compiler tell when it's compiling top-level code versus the body of a function
+// lets the compiler tell when it's compiling top-level code versus the body of a function or which type of function
 typedef enum {
   TYPE_FUNCTION,
+  TYPE_INITIALIZER,
   TYPE_METHOD,
   TYPE_SCRIPT
 } FunctionType;
@@ -200,7 +201,12 @@ static int emitJump(uint8_t instruction) {
 }
 
 static void emitReturn() {
-  emitByte(OP_NIL);
+  // if we are compiling an initializer, load slot zero instead of pushing `nil` onto the stack before returning
+  if (current->type == TYPE_INITIALIZER) {
+    emitBytes(OP_GET_LOCAL, 0);
+  } else {
+    emitByte(OP_NIL);
+  }
   emitByte(OP_RETURN);
 }
 
@@ -683,6 +689,12 @@ static void method() {
   // compile the subsequent parameter list and function body
   // then, emit code to create an ObjClosure and leave it on the top of the stack for the vm to find at runtime
   FunctionType type = TYPE_METHOD;
+
+  // check to see of hte method that we are compiling is `init`
+  if (parser.previous.length == 4 && memcmp(parser.previous.start, "init", 4) == 0) {
+    type = TYPE_INITIALIZER;
+  }
+
   function(type);
 
   emitBytes(OP_METHOD, constant);
@@ -870,6 +882,10 @@ static void returnStatement() {
     // return;
     emitReturn();
   } else {
+    if (current->type == TYPE_INITIALIZER) {
+      error("Can't return a value from an initializer.");
+    }
+
     // return <some_expression>
     expression();
     consume(TOKEN_SEMICOLON, "Expect ';' after return value.");

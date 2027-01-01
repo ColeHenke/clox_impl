@@ -107,6 +107,20 @@ static bool callValue(Value callee, int argCount) {
       case OBJ_CLASS: {
         ObjClass* klass = AS_CLASS(callee);
         vm.stackTop[-argCount - 1] = OBJ_VAL(newInstance(klass));
+
+        // automatically call the constructor on new class instances
+        // forward any arguments to the initializer
+        Value initializer;
+        if (tableGet(&klass->methods, vm.initString, &initializer)) {
+          return call(AS_CLOSURE(initializer), argCount);
+        }
+
+        // if there is no initializer and there are args being passed in, error
+        if (argCount != 0) {
+          runtimeError("Expected 0 arguments but got %d.", argCount);
+          return false;
+        }
+
         return true;
       }
       case OBJ_CLOSURE:
@@ -240,6 +254,13 @@ void initVM() {
   // no string interned yet upon vm creation
   initTable(&vm.strings);
 
+  // zero out the field since the result of `copyString` can trigger the GC, theoretically reading
+  //    `vm.initString` before it is initialized
+  vm.initString = NULL;
+
+  // intern the `init` method - looking that up needs to be fast
+  vm.initString = copyString("init", 4);
+
   defineNative("clock", clockNative);
 }
 
@@ -247,6 +268,9 @@ void freeVM() {
   freeTable(&vm.globals);
   // no more need for interned strings
   freeTable(&vm.strings);
+
+  vm.initString = NULL;
+
   freeObjects();
 }
 
