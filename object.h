@@ -8,6 +8,8 @@
 
 #define OBJ_TYPE(value) (AS_OBJ(value)->type)
 
+#define IS_BOUND_METHOD(value) isObjType(value, OBJ_BOUND_METHOD)
+
 #define IS_CLASS(value) isObjType(value, OBJ_CLASS)
 
 #define IS_CLOSURE(value) isObjType(value, OBJ_CLOSURE)
@@ -21,6 +23,8 @@
 
 // determine if casts from Obj* to ObjString* are safe
 #define IS_STRING(value) isObjType(value, OBJ_STRING)
+
+#define AS_BOUND_METHOD(value) ((ObjBoundMethod*)AS_OBJ(value))
 
 #define AS_CLASS(value) ((ObjClass*)AS_OBJ(value))
 
@@ -39,6 +43,7 @@
 #define AS_CSTRING(value) (((ObjString*)AS_OBJ(value))->chars)
 
 typedef enum {
+  OBJ_BOUND_METHOD,
   OBJ_CLASS,
   OBJ_CLOSURE,
   OBJ_FUNCTION,
@@ -106,6 +111,14 @@ typedef struct {
   Table fields; // each class instance will store its fields via a hash table
 } ObjInstance;
 
+// wraps receiver and the method closure together
+typedef struct {
+  Obj obj;
+  Value receiver;
+  ObjClosure* method;
+} ObjBoundMethod;
+
+ObjBoundMethod* newBoundMethod(Value receiver, ObjClosure* method);
 ObjClass* newClass(ObjString* name);
 ObjClosure* newClosure(ObjFunction* function);
 ObjFunction* newFunction();

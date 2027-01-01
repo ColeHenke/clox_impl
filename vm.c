@@ -96,29 +96,49 @@ static bool call(ObjClosure* closure, int argCount) {
 static bool callValue(Value callee, int argCount) {
   if (IS_OBJ(callee)) {
     switch (OBJ_TYPE(callee)) {
-      // if the value being called—the object that results when evaluating the expression to
-      //    the left of the opening parenthesis—is a class, then we treat it as a constructor call
-    case OBJ_CLASS: {
-      ObjClass* klass = AS_CLASS(callee);
-      vm.stackTop[-argCount - 1] = OBJ_VAL(newInstance(klass));
-      return true;
-    }
-    case OBJ_CLOSURE:
-      return call(AS_CLOSURE(callee), argCount);
-    case OBJ_NATIVE: {
-      // if a native function is called, just call it right away, get the result, and add it to the stack
-      NativeFn native = AS_NATIVE(callee);
-      Value result = native(argCount, vm.stackTop - argCount);
-      vm.stackTop -= argCount + 1;
-      push(result);
-      return true;
-    }
-    default:
-      break; // non-callable object type.
-    }
+      case OBJ_BOUND_METHOD: {
+        ObjBoundMethod* bound = AS_BOUND_METHOD(callee);
+        return call(bound->method, argCount);
+      }
+        // if the value being called—the object that results when evaluating the expression to
+        //    the left of the opening parenthesis—is a class, then we treat it as a constructor call
+      case OBJ_CLASS: {
+        ObjClass* klass = AS_CLASS(callee);
+        vm.stackTop[-argCount - 1] = OBJ_VAL(newInstance(klass));
+        return true;
+      }
+      case OBJ_CLOSURE:
+        return call(AS_CLOSURE(callee), argCount);
+      case OBJ_NATIVE: {
+        // if a native function is called, just call it right away, get the result, and add it to the stack
+        NativeFn native = AS_NATIVE(callee);
+        Value result = native(argCount, vm.stackTop - argCount);
+        vm.stackTop -= argCount + 1;
+        push(result);
+        return true;
+      }
+      default:
+        break; // non-callable object type.
+      }
   }
   runtimeError("Can only call functions and classes.");
   return false;
+}
+
+// look for a method with the given name in the class's method table
+// report a runtime error if one isn't found, report a runtime error
+static bool bindMethod(ObjClass* klass, ObjString* name) {
+  Value method;
+  if (!tableGet(&klass->methods, name, &method)) {
+    runtimeError("Undefined property '%s'.", name->chars);
+    return false;
+  }
+
+  // wrap method in a new ObjBoundMethod and replace the instance at the top of the stack
+  ObjBoundMethod* bound = newBoundMethod(peek(0), AS_CLOSURE(method));
+  pop();
+  push(OBJ_VAL(bound));
+  return true;
 }
 
 // need to grabs
@@ -344,6 +364,10 @@ static InterpretResult run() {
       break;
     }
     case OP_GET_PROPERTY: {
+      // when a property access instruction executes, the instance is on the top of the stack
+      // the instruction's job is to find a field or method with the given name and replace the top of the
+      //    stack with the accessed property
+      // fields take priority over and shadow methods, so we look for a field first
       if (!IS_INSTANCE(peek(0))) {
         runtimeError("Only instances have properties.");
         return INTERPRET_RUNTIME_ERROR;
@@ -360,9 +384,11 @@ static InterpretResult run() {
         break;
       }
 
-      // if the field doesn't exist on the instance, runtime error
-      runtimeError("Undefined property '%s'.", name->chars);
-      return INTERPRET_RUNTIME_ERROR;
+      if (!bindMethod(instance->klass, name)) {
+        // if the field doesn't exist on the instance, runtime error
+        return INTERPRET_RUNTIME_ERROR;
+      }
+      break;
     }
     case OP_SET_PROPERTY: {
       if (!IS_INSTANCE(peek(1))) {
