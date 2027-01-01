@@ -36,6 +36,7 @@ typedef enum {
   OP_LOOP,
   OP_CALL,
   OP_CLOSURE,
+  OP_INVOKE,
   OP_CLOSE_UPVALUE,
   OP_CLASS,
   OP_METHOD,

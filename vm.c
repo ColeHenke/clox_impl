@@ -141,6 +141,43 @@ static bool callValue(Value callee, int argCount) {
   return false;
 }
 
+// combines the logic of how the vm implements the `OP_GET_PROPERTY` and `OP_CALL` instructions
+// 1. look up method in the class's method table. error and exit if it does not exist
+// 2. take the method's closure and put it on the CallFrame stack
+static bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount) {
+  Value method;
+  if (!tableGet(&klass->methods, name, &method)) {
+    runtimeError("Undefined property '%s'.", name->chars);
+    return false;
+  }
+  return call(AS_CLOSURE(method), argCount);
+}
+
+// grab the receiver off the stack and look at the args passed to the method
+// cast the object to an instance and invoke the method on it
+static bool invoke(ObjString* name, int argCount) {
+  Value receiver = peek(argCount);
+
+  // if this is called on a noninstance, error
+  if (!IS_INSTANCE(receiver)) {
+    runtimeError("Only instances have methods.");
+    return false;
+  }
+
+  ObjInstance* instance = AS_INSTANCE(receiver);
+
+  // before looking up a method on the instance’s class, we look for a field with the same name
+  // if we find a field, then we store it on the stack in place of the receiver, under the argument list
+  // then we try to call that field’s value like the callable that it hopefully is
+  Value value;
+  if (tableGet(&instance->fields, name, &value)) {
+    vm.stackTop[-argCount - 1] = value;
+    return callValue(value, argCount);
+  }
+
+  return invokeFromClass(instance->klass, name, argCount);
+}
+
 // look for a method with the given name in the class's method table
 // report a runtime error if one isn't found, report a runtime error
 static bool bindMethod(ObjClass* klass, ObjString* name) {
@@ -506,6 +543,18 @@ static InterpretResult run() {
         return INTERPRET_RUNTIME_ERROR;
       }
       // point the frame to the newest created CallFrame on the stack
+      frame = &vm.frames[vm.frameCount - 1];
+      break;
+    }
+    case OP_INVOKE: {
+      // look up the method name and arg count, pass both to `invoke`
+      // if invocation succeeds, then there is a new CallFrame on the stack,
+      //    so we refresh the cached copy of the current frame in frame
+      ObjString* method = READ_STRING();
+      int argCount = READ_BYTE();
+      if (!invoke(method, argCount)) {
+        return INTERPRET_RUNTIME_ERROR;
+      }
       frame = &vm.frames[vm.frameCount - 1];
       break;
     }
