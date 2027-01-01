@@ -583,6 +583,36 @@ static void block() {
   consume(TOKEN_RIGHT_BRACE, "Expect '}' after block.");
 }
 
+static void namedVariable(Token name, bool canAssign) {
+  // instead of hardcoding the bytecode emitted for assignment, use some C variables
+  uint8_t getOp, setOp;
+  int arg = resolveLocal(current, &name);
+  // try to find a local with the given name - if found, use instructions for working with locals
+  if (arg != -1) {
+    getOp = OP_GET_LOCAL;
+    setOp = OP_SET_LOCAL;
+    // look for a local variable in a surrounding function. return the upvalue index if found
+    // if one is not found, return -1
+  } else if ((arg = resolveUpvalue(current, &name)) != -1) {
+    getOp = OP_GET_UPVALUE;
+    setOp = OP_SET_UPVALUE;
+    // otherwise, assume it's global and use corresponding bytecode for handling them
+  } else {
+    arg = identifierConstant(&name);
+    getOp = OP_GET_GLOBAL;
+    setOp = OP_SET_GLOBAL;
+  }
+
+  if (canAssign && match(TOKEN_EQUAL)) {
+    // if the token after an identifier expression is an equal sign, then we compile the assigned value
+    //    and emit and assignment instruction
+    expression();
+    emitBytes(setOp, (uint8_t)arg);
+  } else {
+    emitBytes(getOp, (uint8_t)arg);
+  }
+}
+
 static void function(FunctionType type) {
   // to handle compiling functions nested within each other, create a separate Compiler for each
   //    function being compiled
@@ -630,10 +660,27 @@ static void function(FunctionType type) {
   }
 }
 
+static void method() {
+  // adds the method name token’s lexeme to the constant table, getting back a table index
+  consume(TOKEN_IDENTIFIER, "Expect method name.");
+  uint8_t constant = identifierConstant(&parser.previous);
+
+  // compile the subsequent parameter list and function body
+  // then, emit code to create an ObjClosure and leave it on the top of the stack for the vm to find at runtime
+  FunctionType type = TYPE_FUNCTION;
+  function(type);
+
+  emitBytes(OP_METHOD, constant);
+}
+
 // class declaration parsing
 static void classDeclaration() {
   // name of the class - comes after the `class` keyword
   consume(TOKEN_IDENTIFIER, "Expect class name.");
+
+  // keep this so we can find the methods associated with this classname
+  // this will be loaded back on the top of the stack
+  Token className = parser.previous;
 
   // class name needs to remain somewhere the runtime can find it in order to do stuff like print the class name
   uint8_t nameConstant = identifierConstant(&parser.previous);
@@ -646,9 +693,23 @@ static void classDeclaration() {
   // allows users to refer to the containing class in its own methods
   defineVariable(nameConstant);
 
+  // add the variable with the classname to the top of the stack
+  namedVariable(className, false);
+
   // compile the body - empty for now
   consume(TOKEN_LEFT_BRACE, "Expect '{' before class body.");
+
+  // lox doesn't have field declarations, so anything before hte closing brace at the end of the class body must be
+  //    a method
+  // stop compiling methods when we hit the final curly or EOF
+  while (!check(TOKEN_RIGHT_BRACE) && !check(TOKEN_EOF)) {
+    method();
+  }
+
   consume(TOKEN_RIGHT_BRACE, "Expect '}' after class body.");
+
+  // once we get thru all the methods, we no longer need the class
+  emitByte(OP_POP);
 }
 
 // functions are first class values - a function declaration stores one on a newly-declared var
@@ -906,36 +967,6 @@ static void string(bool canAssign) {
   // this is where any escape character support should go
   // + 1 and - 2 bounds trim the leading and trailing quotes
   emitConstant(OBJ_VAL(copyString(parser.previous.start + 1, parser.previous.length - 2)));
-}
-
-static void namedVariable(Token name, bool canAssign) {
-  // instead of hardcoding the bytecode emitted for assignment, use some C variables
-  uint8_t getOp, setOp;
-  int arg = resolveLocal(current, &name);
-  // try to find a local with the given name - if found, use instructions for working with locals
-  if (arg != -1) {
-    getOp = OP_GET_LOCAL;
-    setOp = OP_SET_LOCAL;
-  // look for a local variable in a surrounding function. return the upvalue index if found
-  // if one is not found, return -1
-  } else if ((arg = resolveUpvalue(current, &name)) != -1) {
-    getOp = OP_GET_UPVALUE;
-    setOp = OP_SET_UPVALUE;
-  // otherwise, assume it's global and use corresponding bytecode for handling them
-  } else {
-    arg = identifierConstant(&name);
-    getOp = OP_GET_GLOBAL;
-    setOp = OP_SET_GLOBAL;
-  }
-
-  if (canAssign && match(TOKEN_EQUAL)) {
-    // if the token after an identifier expression is an equal sign, then we compile the assigned value
-    //    and emit and assignment instruction
-    expression();
-    emitBytes(setOp, (uint8_t)arg);
-  } else {
-    emitBytes(getOp, (uint8_t)arg);
-  }
 }
 
 static void variable(bool canAssign) {
