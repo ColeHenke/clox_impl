@@ -59,6 +59,7 @@ typedef struct {
 // lets the compiler tell when it's compiling top-level code versus the body of a function
 typedef enum {
   TYPE_FUNCTION,
+  TYPE_METHOD,
   TYPE_SCRIPT
 } FunctionType;
 
@@ -81,9 +82,16 @@ typedef struct Compiler { // give the name `Compiler` to the struct so that it c
   int scopeDepth;
 } Compiler;
 
+// represents the current, innermost class being compiled
+typedef struct ClassCompiler {
+  struct ClassCompiler* enclosing;
+} ClassCompiler;
+
 Parser parser;
 
 Compiler* current = NULL;
+
+ClassCompiler* currentClass = NULL;
 
 // every place in the compiler that writes to the Chunk must go thru the `function` pointer
 // the current chunk is always the chunk owned by the function we’re in the middle of compiling
@@ -254,10 +262,17 @@ static void initCompiler(Compiler* compiler, FunctionType type) {
   // the compiler now claims stack slot zero for its use
   Local* local = &current->locals[current->localCount++];
   local->depth = 0;
-  local->name.start = "";
+
   // slot zero local that the compiler initially declares is not captured
   local->isCaptured = false;
-  local->name.length = 0;
+
+  if (type != TYPE_FUNCTION) {
+    local->name.start = "this";
+    local->name.length = 4;
+  } else {
+    local->name.start = "";
+    local->name.length = 0;
+  }
 }
 
 static ObjFunction* endCompiler() {
@@ -667,7 +682,7 @@ static void method() {
 
   // compile the subsequent parameter list and function body
   // then, emit code to create an ObjClosure and leave it on the top of the stack for the vm to find at runtime
-  FunctionType type = TYPE_FUNCTION;
+  FunctionType type = TYPE_METHOD;
   function(type);
 
   emitBytes(OP_METHOD, constant);
@@ -685,6 +700,11 @@ static void classDeclaration() {
   // class name needs to remain somewhere the runtime can find it in order to do stuff like print the class name
   uint8_t nameConstant = identifierConstant(&parser.previous);
   declareVariable();
+
+  // push a new ClassCompiler onto the implicitly-linked stack to indicate the new innermost current class
+  ClassCompiler classCompiler;
+  classCompiler.enclosing = currentClass;
+  currentClass = &classCompiler;
 
   // instruction create the class at runtime
   emitBytes(OP_CLASS, nameConstant);
@@ -710,6 +730,9 @@ static void classDeclaration() {
 
   // once we get thru all the methods, we no longer need the class
   emitByte(OP_POP);
+
+  // pop the current innermost stack off of the stack as we are done compiling it
+  currentClass = currentClass->enclosing;
 }
 
 // functions are first class values - a function declaration stores one on a newly-declared var
@@ -973,6 +996,19 @@ static void variable(bool canAssign) {
   namedVariable(parser.previous, canAssign);
 }
 
+// treat this as a lexically scoped local variable whose value gets magically initialized
+// when this function is called, the `this` token has just been consumed and is stored as the previous token
+static void this_(bool canAssign) {
+  // chek if we are in a class or not
+  if (currentClass == NULL) {
+    error("Can't use 'this' outside of a class.");
+    return;
+  }
+
+  // `this` cannot be assigned to
+  variable(false);
+}
+
 static void unary(bool canAssign) {
   TokenType operatorType = parser.previous.type;
 
@@ -1026,7 +1062,7 @@ ParseRule rules[] = {
   [TOKEN_PRINT]         = {NULL,     NULL,   PREC_NONE},
   [TOKEN_RETURN]        = {NULL,     NULL,   PREC_NONE},
   [TOKEN_SUPER]         = {NULL,     NULL,   PREC_NONE},
-  [TOKEN_THIS]          = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_THIS]          = {this_,    NULL,   PREC_NONE},
   [TOKEN_TRUE]          = {literal,  NULL,   PREC_NONE},
   [TOKEN_VAR]           = {NULL,     NULL,   PREC_NONE},
   [TOKEN_WHILE]         = {NULL,     NULL,   PREC_NONE},
